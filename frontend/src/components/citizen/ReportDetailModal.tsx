@@ -330,8 +330,96 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({ report, on
                 </div>
               </div>
 
-              {/* AI Vision Model Classification Card */}
-              {(report.aiDetection || report.aiConfidence || report.repairMethod || report.dimensions) && (
+              {/* AI Vision Model Classification & Itemized Potholes Details */}
+              {report.defects && report.defects.length > 0 ? (
+                <div className="mt-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-mono text-[#d97757] flex items-center gap-1 font-semibold">
+                      <Sparkles className="w-3 h-3" />
+                      Detected Potholes & Defect Details ({report.defects.length})
+                    </span>
+                    <span className="text-[10px] font-mono text-neutral-400">
+                      ASTM D6433 Pavement Distress
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+                    {report.defects.map((defect, dIdx) => {
+                      const isPothole = defect.type === 'Pothole' || defect.raw_class === 'D40';
+                      const depth = defect.dimensions.estimatedDepthMm;
+                      const patchTons = Math.max(0.05, (defect.dimensions.areaCm2 || 1000) * 0.00025).toFixed(2);
+
+                      return (
+                        <div
+                          key={defect.id || dIdx}
+                          className="p-3 rounded-xl bg-gradient-to-r from-[#d97757]/15 via-white/[0.02] to-transparent border border-[#d97757]/30 space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-[#d97757]/25 border border-[#d97757]/50 text-xs font-mono font-bold text-[#d97757]">
+                                {defect.id || (isPothole ? `POT-${dIdx + 1 < 10 ? '0' : ''}${dIdx + 1}` : `DEF-${dIdx + 1}`)}
+                              </span>
+                              <span className="font-bold text-white text-xs">{defect.type}</span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded border ${
+                                defect.severity === 'Critical'
+                                  ? 'text-red-400 bg-red-950/40 border-red-500/40'
+                                  : defect.severity === 'High'
+                                  ? 'text-[#d97757] bg-[#d97757]/10 border-[#d97757]/40'
+                                  : 'text-amber-300 bg-amber-950/40 border-amber-500/40'
+                              }`}>
+                                {defect.severity}
+                              </span>
+                              {defect.confidence && (
+                                <span className="text-[10px] font-mono text-emerald-400 font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">
+                                  {defect.confidence.toFixed(1)}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* 4-column dimension metrics */}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] font-mono pt-1">
+                            <div className="p-1.5 rounded bg-black/40 border border-white/5">
+                              <span className="text-neutral-400 block uppercase text-[8px]">Dimensions</span>
+                              <span className="text-white font-bold block mt-0.5">
+                                {defect.dimensions.widthCm} × {defect.dimensions.heightCm} cm
+                              </span>
+                            </div>
+                            <div className="p-1.5 rounded bg-black/40 border border-white/5">
+                              <span className="text-neutral-400 block uppercase text-[8px]">Est. Depth</span>
+                              <span className="text-amber-300 font-bold block mt-0.5">
+                                {depth ? `${depth} mm` : 'N/A'}
+                              </span>
+                            </div>
+                            <div className="p-1.5 rounded bg-black/40 border border-white/5">
+                              <span className="text-neutral-400 block uppercase text-[8px]">Surface Area</span>
+                              <span className="text-emerald-300 font-bold block mt-0.5">
+                                {defect.dimensions.areaCm2?.toLocaleString()} cm²
+                              </span>
+                            </div>
+                            <div className="p-1.5 rounded bg-black/40 border border-white/5">
+                              <span className="text-neutral-400 block uppercase text-[8px]">Est. Patch</span>
+                              <span className="text-[#d97757] font-bold block mt-0.5">
+                                ~{patchTons} tons
+                              </span>
+                            </div>
+                          </div>
+
+                          {(defect.repairMethod || defect.repair_method) && (
+                            <div className="text-[11px] text-neutral-300 pt-0.5 border-t border-white/5">
+                              <span className="text-[9px] font-mono text-neutral-400 block uppercase">Maintenance Method:</span>
+                              <span className="text-neutral-200 mt-0.5 block">{defect.repairMethod || defect.repair_method}</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (report.aiDetection || report.aiConfidence || report.repairMethod || report.dimensions) ? (
                 <div className="mt-3 p-3.5 rounded-xl bg-gradient-to-r from-[#d97757]/15 to-transparent border border-[#d97757]/30 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] uppercase font-mono text-[#d97757] flex items-center gap-1 font-semibold">
@@ -396,7 +484,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({ report, on
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
 
               {/* Description */}
               <div className="mt-3 p-3 rounded-xl bg-white/[0.03] border border-white/10">

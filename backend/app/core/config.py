@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     ALLOWED_IMAGE_TYPES: list[str] = ["image/jpeg", "image/png", "image/jpg", "image/webp"]
     MAX_FILE_SIZE_MB: int = 25
     MAX_FILE_SIZE_BYTES: int = 25 * 1024 * 1024
+    ALLOWED_VIDEO_TYPES: list[str] = ["video/mp4", "video/avi", "video/quicktime", "video/x-matroska", "video/webm"]
+    MAX_VIDEO_FILE_SIZE_MB: int = 100
+    MAX_VIDEO_FILE_SIZE_BYTES: int = 100 * 1024 * 1024
     
     # Ollama integration
     OLLAMA_BASE_URL: str = "http://localhost:11434"

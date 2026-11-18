@@ -83,6 +83,7 @@ class ReportSummarySchema(BaseModel):
     ai_verification_report: Optional[Dict[str, Any]] = None
     resolved_at: Optional[str] = None
     resolved_by: Optional[str] = None
+    defects: List[DefectItemSchema] = []
 
     model_config = {"from_attributes": True}
 

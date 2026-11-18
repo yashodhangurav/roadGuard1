@@ -110,12 +110,12 @@ export const Footer: React.FC = () => {
                 </Link>
               </li>
               <li>
-                <Link to="/admin/login" className="hover:text-text transition-colors">
+                <Link to="/login" className="hover:text-text transition-colors">
                   Supervisor Terminal
                 </Link>
               </li>
               <li>
-                <Link to="/admin/dashboard" className="hover:text-text transition-colors">
+                <Link to="/login" className="hover:text-text transition-colors">
                   Municipal Command
                 </Link>
               </li>

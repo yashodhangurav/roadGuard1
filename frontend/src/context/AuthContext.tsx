@@ -1,54 +1,125 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-export interface CitizenUser {
+export type UserRole = 'citizen' | 'admin';
+
+export interface UserProfile {
   id: string;
   name: string;
   email: string;
-  mobile: string;
+  mobile?: string;
+  role: UserRole;
   avatar?: string;
   joinedAt: string;
   isVerified: boolean;
-  reportsCount: number;
+  reportsCount?: number;
+  department?: string;
+  badgeNumber?: string;
+  title?: string;
 }
+
+// Backward-compatible alias for existing citizen code
+export type CitizenUser = UserProfile;
 
 interface AuthContextType {
-  user: CitizenUser | null;
+  user: UserProfile | null;
+  role: UserRole | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; error?: string }>;
-  signup: (data: { name: string; email: string; mobile: string; password: string }) => Promise<{ success: boolean; error?: string }>;
+  login: (
+    email: string,
+    password: string,
+    rememberMe?: boolean,
+    explicitRole?: UserRole
+  ) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
+  signup: (data: {
+    name: string;
+    email: string;
+    mobile: string;
+    password: string;
+  }) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
-  loginAsDemoUser: () => void;
+  loginAsDemoCitizen: () => void;
+  loginAsDemoAdmin: () => void;
+  loginAsDemoUser: () => void; // alias for demo citizen
 }
 
-const STORAGE_KEY = 'roadguard_citizen_auth';
-const REMEMBER_KEY = 'roadguard_remember_me';
+const STORAGE_KEY = 'roadguard_auth_user';
+const LEGACY_CITIZEN_KEY = 'roadguard_citizen_auth';
+const LEGACY_ADMIN_KEY = 'roadguard_admin_auth';
 
-const DEFAULT_DEMO_USER: CitizenUser = {
+export const DEFAULT_DEMO_CITIZEN: UserProfile = {
   id: 'CIT-2026-9041',
   name: 'Marcus Vance',
   email: 'citizen@roadguard.ai',
   mobile: '+1 (555) 392-8172',
+  role: 'citizen',
   joinedAt: 'January 2026',
   isVerified: true,
   reportsCount: 4,
 };
 
+export const DEFAULT_DEMO_ADMIN: UserProfile = {
+  id: 'ADM-2026-001',
+  name: 'Chief Engineer Sarah Lin',
+  email: 'admin@roadguard.ai',
+  role: 'admin',
+  title: 'Senior Municipal Infrastructure Supervisor',
+  department: 'Department of Public Works',
+  badgeNumber: 'DPW-8419',
+  joinedAt: 'January 2026',
+  isVerified: true,
+};
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<CitizenUser | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Initialize from localStorage on load
+  // Sync state to legacy storage keys for seamless multi-service compatibility
+  const persistUserSession = (sessionUser: UserProfile | null, remember = true) => {
+    if (!sessionUser) {
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LEGACY_CITIZEN_KEY);
+      sessionStorage.removeItem(LEGACY_CITIZEN_KEY);
+      localStorage.removeItem(LEGACY_ADMIN_KEY);
+      sessionStorage.removeItem(LEGACY_ADMIN_KEY);
+      return;
+    }
+
+    const json = JSON.stringify(sessionUser);
+    const targetStorage = remember ? localStorage : sessionStorage;
+
+    targetStorage.setItem(STORAGE_KEY, json);
+    if (sessionUser.role === 'admin') {
+      targetStorage.setItem(LEGACY_ADMIN_KEY, json);
+      localStorage.removeItem(LEGACY_CITIZEN_KEY);
+    } else {
+      targetStorage.setItem(LEGACY_CITIZEN_KEY, json);
+      localStorage.removeItem(LEGACY_ADMIN_KEY);
+    }
+  };
+
+  // Initialize from storage on load
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
+      const stored =
+        localStorage.getItem(STORAGE_KEY) ||
+        sessionStorage.getItem(STORAGE_KEY) ||
+        localStorage.getItem(LEGACY_ADMIN_KEY) ||
+        localStorage.getItem(LEGACY_CITIZEN_KEY);
+
       if (stored) {
-        setUser(JSON.parse(stored));
+        const parsed = JSON.parse(stored);
+        // Ensure role is explicitly set
+        if (!parsed.role) {
+          parsed.role = parsed.email?.includes('admin') || parsed.badgeNumber ? 'admin' : 'citizen';
+        }
+        setUser(parsed);
       }
     } catch (e) {
-      console.warn('Could not read auth state from localStorage', e);
+      console.warn('Could not read auth state from storage', e);
     } finally {
       setIsLoading(false);
     }
@@ -57,12 +128,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (
     email: string,
     password: string,
-    rememberMe = true
-  ): Promise<{ success: boolean; error?: string }> => {
+    rememberMe = true,
+    explicitRole?: UserRole
+  ): Promise<{ success: boolean; error?: string; role?: UserRole }> => {
     setIsLoading(true);
-    await new Promise((resolve) => setTimeout(resolve, 600)); // realistic network latency
+    await new Promise((resolve) => setTimeout(resolve, 500)); // realistic network latency
 
-    if (!email || !email.includes('@')) {
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
       setIsLoading(false);
       return { success: false, error: 'Please enter a valid email address.' };
     }
@@ -72,31 +146,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Password must be at least 6 characters.' };
     }
 
-    // Check existing stored user or construct a session user
-    const existing = localStorage.getItem(STORAGE_KEY);
-    let sessionUser: CitizenUser;
+    // Role resolution: Admin vs Citizen
+    const isAdminTarget =
+      explicitRole === 'admin' ||
+      cleanEmail === 'admin@roadguard.ai' ||
+      cleanEmail === 'admin@city.gov' ||
+      cleanEmail.includes('admin') ||
+      cleanEmail.endsWith('@city.gov');
 
-    if (existing) {
-      const parsed = JSON.parse(existing);
-      if (parsed.email.toLowerCase() === email.toLowerCase()) {
-        sessionUser = parsed;
-      } else {
-        sessionUser = {
-          id: `CIT-${Math.floor(1000 + Math.random() * 9000)}`,
-          name: email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-          email,
-          mobile: '+1 (555) 481-9023',
-          joinedAt: 'November 2026',
-          isVerified: true,
-          reportsCount: 0,
-        };
+    let sessionUser: UserProfile;
+
+    if (isAdminTarget) {
+      // Validate Admin Credentials
+      if (cleanEmail === 'admin@roadguard.ai' && password !== 'admin2026') {
+        setIsLoading(false);
+        return { success: false, error: 'Invalid admin credentials. Use admin@roadguard.ai / admin2026.' };
       }
+
+      sessionUser = {
+        ...DEFAULT_DEMO_ADMIN,
+        email: cleanEmail,
+        name: cleanEmail.includes('admin')
+          ? 'Chief Engineer Sarah Lin'
+          : cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      };
     } else {
+      // Citizen User
       sessionUser = {
         id: `CIT-${Math.floor(1000 + Math.random() * 9000)}`,
-        name: email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-        email,
+        name: cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        email: cleanEmail,
         mobile: '+1 (555) 481-9023',
+        role: 'citizen',
         joinedAt: 'November 2026',
         isVerified: true,
         reportsCount: 0,
@@ -104,16 +185,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     setUser(sessionUser);
-    if (rememberMe) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessionUser));
-      localStorage.setItem(REMEMBER_KEY, 'true');
-    } else {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(sessionUser));
-      localStorage.removeItem(REMEMBER_KEY);
-    }
-
+    persistUserSession(sessionUser, rememberMe);
     setIsLoading(false);
-    return { success: true };
+
+    return { success: true, role: sessionUser.role };
   };
 
   const signup = async (data: {
@@ -123,16 +198,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     password: string;
   }): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
-    await new Promise((resolve) => setTimeout(resolve, 750));
+    await new Promise((resolve) => setTimeout(resolve, 600));
 
     if (!data.name || data.name.trim().length < 2) {
       setIsLoading(false);
       return { success: false, error: 'Full name is required (min 2 characters).' };
     }
 
-    if (!data.email || !data.email.includes('@')) {
+    const cleanEmail = data.email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
       setIsLoading(false);
       return { success: false, error: 'A valid email address is required.' };
+    }
+
+    // Security Constraint: Public signup is strictly CITIZEN only. Cannot self-assign ADMIN role.
+    if (cleanEmail.includes('admin') || cleanEmail.endsWith('@city.gov')) {
+      setIsLoading(false);
+      return { success: false, error: 'Administrator accounts must be provisioned by the city authority.' };
     }
 
     if (!data.mobile || data.mobile.trim().length < 8) {
@@ -145,43 +227,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Password must be at least 6 characters.' };
     }
 
-    const newUser: CitizenUser = {
+    const newUser: UserProfile = {
       id: `CIT-${Math.floor(2000 + Math.random() * 8000)}`,
       name: data.name.trim(),
-      email: data.email.trim().toLowerCase(),
+      email: cleanEmail,
       mobile: data.mobile.trim(),
+      role: 'citizen',
       joinedAt: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
       isVerified: true,
       reportsCount: 0,
     };
 
     setUser(newUser);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(newUser));
+    persistUserSession(newUser, true);
     setIsLoading(false);
     return { success: true };
   };
 
   const logout = () => {
     setUser(null);
-    localStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(STORAGE_KEY);
+    persistUserSession(null);
   };
 
-  const loginAsDemoUser = () => {
-    setUser(DEFAULT_DEMO_USER);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_DEMO_USER));
+  const loginAsDemoCitizen = () => {
+    setUser(DEFAULT_DEMO_CITIZEN);
+    persistUserSession(DEFAULT_DEMO_CITIZEN, true);
+  };
+
+  const loginAsDemoAdmin = () => {
+    setUser(DEFAULT_DEMO_ADMIN);
+    persistUserSession(DEFAULT_DEMO_ADMIN, true);
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        role: user?.role || null,
         isAuthenticated: !!user,
         isLoading,
         login,
         signup,
         logout,
-        loginAsDemoUser,
+        loginAsDemoCitizen,
+        loginAsDemoAdmin,
+        loginAsDemoUser: loginAsDemoCitizen,
       }}
     >
       {children}
@@ -196,4 +286,3 @@ export const useAuth = () => {
   }
   return context;
 };
-

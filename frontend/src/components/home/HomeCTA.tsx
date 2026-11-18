@@ -41,11 +41,11 @@ export const HomeCTA: React.FC = () => {
           {/* Actions */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 max-w-md mx-auto">
             <motion.button
-              onClick={() => navigate(isAuthenticated ? '/dashboard' : '/signup')}
+              onClick={() => navigate(isAuthenticated ? '/' : '/signup')}
               className="btn btn-light btn-lg shadow-btn-light w-full sm:w-auto text-[15px]"
               {...buttonMotion}
             >
-              <span>{isAuthenticated ? 'Open My Dashboard' : 'Get Started Free'}</span>
+              <span>{isAuthenticated ? 'Enter Workspace' : 'Get Started Free'}</span>
               <ArrowRight className="w-4 h-4" />
             </motion.button>
 

@@ -52,6 +52,30 @@ export interface StatusTimelineEntry {
   note: string;
 }
 
+export interface DefectItem {
+  id: string;
+  type: string;
+  raw_class?: string;
+  severity: string;
+  severity_score?: number;
+  confidence: number;
+  box?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  dimensions: {
+    widthCm: number;
+    heightCm: number;
+    estimatedDepthMm?: number;
+    areaCm2: number;
+  };
+  urgency?: string;
+  repairMethod?: string;
+  repair_method?: string;
+}
+
 export interface RoadDamageReport {
   id: string;
   category: DamageCategory;
@@ -68,6 +92,7 @@ export interface RoadDamageReport {
     estimatedDepthMm?: number;
     areaCm2: number;
   };
+  defects?: DefectItem[];
   location: ReportLocation;
   status: ReportStatus;
   submittedAt: string;
@@ -146,6 +171,7 @@ interface CreateReportData {
     estimatedDepthMm?: number;
     areaCm2: number;
   };
+  defects?: DefectItem[];
   location: ReportLocation;
   // Geotag fields
   altitude?: number;
@@ -202,6 +228,7 @@ interface ReportsContextType {
     rejected: number;
   };
   resetToSampleReports: () => void;
+  clearAllReports: () => Promise<void>;
 }
 
 const STORAGE_KEY = 'roadguard_citizen_reports';
@@ -222,230 +249,21 @@ export function generatePotholeId(): string {
   return `RGD-${year}-${uniqueNum}`;
 }
 
-const SEED_REPORTS: RoadDamageReport[] = [
-  {
-    id: 'RGD-2026-8912',
-    category: 'Pothole',
-    severity: 'High',
-    description: 'Deep pavement hole right before the crosswalk on Mission St, near 4th St. Causing traffic to swerve.',
-    imageUrl: '/samples/road-pothole-1.jpg',
-    beforeImages: ['/samples/road-pothole-1.jpg'],
-    duringImages: [],
-    afterImages: [],
-    currentStage: 'Reported',
-    reopenedCount: 0,
-    aiConfidence: 94.6,
-    aiDetection: 'Pothole (D40)',
-    repairMethod: 'Milling, tack coat bonding, dense-graded hot-mix asphalt patch, and roller compaction',
-    dimensions: {
-      widthCm: 64,
-      heightCm: 48,
-      estimatedDepthMm: 68,
-      areaCm2: 3072,
-    },
-    location: {
-      latitude: 37.785860,
-      longitude: -122.406380,
-      address: 'Mission St & 4th St (East Corner), San Francisco, CA 94103',
-      city: 'San Francisco',
-      isManualCorrection: false,
-      accuracyMeters: 3.5,
-    },
-    status: 'Submitted',
-    submittedAt: 'Today at 11:20 AM',
-    updatedAt: 'Today at 11:20 AM',
-    citizenId: 'CIT-2026-4412',
-    citizenName: 'Elena Rostova',
-    canonicalIssueId: 'RGD-2026-7841',
-    isDuplicate: false,
-    duplicateStatus: 'NEEDS_REVIEW',
-    duplicateReviewStatus: 'PENDING_ADMIN_REVIEW',
-    duplicateMatchType: 'ORB_VIEWPOINT',
-    duplicateMatchReason: 'Same road distress photographed from opposite corner (38 inliers, 42% geometric ratio, 4.2m GPS distance).',
-    timeline: [
-      {
-        status: 'Submitted',
-        timestamp: 'Today at 11:20 AM',
-        note: 'Submitted by citizen. Hybrid engine flagged candidate duplicate of RGD-2026-7841. Queued for municipal review.',
-      },
-    ],
-  },
-  {
-    id: 'RGD-2026-8194',
-    category: 'Surface Deterioration',
-    severity: 'Medium',
-    description: 'Extensive raveling and aggregate loss creating loose gravel near the crosswalk corner.',
-    imageUrl: '/samples/road-crack-2.jpg',
-    beforeImages: ['/samples/road-crack-2.jpg'],
-    duringImages: [],
-    afterImages: [],
-    currentStage: 'Reported',
-    reopenedCount: 0,
-    location: {
-      latitude: 37.778102,
-      longitude: -122.414234,
-      address: 'Market St & 8th St, San Francisco, CA 94102',
-      city: 'San Francisco',
-      isManualCorrection: false,
-      accuracyMeters: 4.8,
-    },
-    status: 'Submitted',
-    submittedAt: 'Today at 10:14 AM',
-    updatedAt: 'Today at 10:14 AM',
-    citizenId: 'CIT-2026-9041',
-    citizenName: 'Marcus Vance',
-    timeline: [
-      {
-        status: 'Submitted',
-        timestamp: 'Today at 10:14 AM',
-        note: 'Report received and queued for automated computer vision distress validation.',
-      },
-    ],
-  },
-  {
-    id: 'RGD-2026-7841',
-    category: 'Pothole',
-    severity: 'Critical',
-    description: 'High-impact wheelpath cavity on Route 101 Northbound ramp. Cavity depth exceeds 80mm with sharp asphalt edges.',
-    imageUrl: '/samples/road-pothole-1.jpg',
-    beforeImages: ['/samples/road-pothole-1.jpg'],
-    duringImages: [],
-    afterImages: [],
-    currentStage: 'Admin verified',
-    assignedDepartment: 'Rapid Patch Division',
-    assignedCrew: 'Civil Engineering Assessment Team 3',
-    expectedCompletionDate: '2026-11-20',
-    reopenedCount: 0,
-    aiConfidence: 97.8,
-    aiDetection: 'Pothole (D40)',
-    repairMethod: 'Full-depth emergency repair; hot-mix asphalt patching and compaction with edge milling',
-    dimensions: {
-      widthCm: 76,
-      heightCm: 62,
-      estimatedDepthMm: 86,
-      areaCm2: 4712,
-    },
-    location: {
-      latitude: 37.785834,
-      longitude: -122.406417,
-      address: '4th St & Mission St, San Francisco, CA 94103',
-      city: 'San Francisco',
-      isManualCorrection: false,
-      accuracyMeters: 3.2,
-    },
-    status: 'Under Review',
-    submittedAt: 'Yesterday at 3:45 PM',
-    updatedAt: 'Today at 8:30 AM',
-    citizenId: 'CIT-2026-9041',
-    citizenName: 'Marcus Vance',
-    timeline: [
-      {
-        status: 'Submitted',
-        timestamp: 'Yesterday at 3:45 PM',
-        note: 'Report submitted by citizen with high-resolution photograph and GNSS coordinates.',
-      },
-      {
-        status: 'Under Review',
-        timestamp: 'Today at 8:30 AM',
-        note: 'Stage 2: Admin verified. AI severity scored as Critical (PCI Deduction 46). Road Inspector assigned for field verification.',
-      },
-    ],
-  },
-  {
-    id: 'RGD-2026-7312',
-    category: 'Alligator Crack',
-    severity: 'High',
-    description: 'Hexagonal structural fatigue failure across 25 square feet of pavement. Slurry surface peeling off.',
-    imageUrl: '/samples/road-crack-2.jpg',
-    beforeImages: ['/samples/road-crack-2.jpg'],
-    duringImages: ['/samples/road-multi-3.jpg'],
-    afterImages: [],
-    currentStage: 'Repair in progress',
-    assignedDepartment: 'Department of Public Works',
-    assignedCrew: 'Municipal Asphalt Repair Crew #12',
-    expectedCompletionDate: '2026-11-16',
-    reopenedCount: 0,
-    location: {
-      latitude: 37.798124,
-      longitude: -122.407231,
-      address: 'Columbus Ave & Broadway, San Francisco, CA 94133',
-      city: 'San Francisco',
-      isManualCorrection: true,
-      accuracyMeters: 6.5,
-    },
-    status: 'In Progress',
-    submittedAt: 'Nov 9, 2026',
-    updatedAt: 'Nov 11, 2026',
-    citizenId: 'CIT-2026-9041',
-    citizenName: 'Marcus Vance',
-    timeline: [
-      {
-        status: 'Submitted',
-        timestamp: 'Nov 9, 2026',
-        note: 'Report logged to district maintenance database.',
-      },
-      {
-        status: 'Under Review',
-        timestamp: 'Nov 10, 2026',
-        note: 'Stage 2: Admin verified. Pavement distress classified as Tier 2 rehabilitation.',
-      },
-      {
-        status: 'In Progress',
-        timestamp: 'Nov 11, 2026',
-        note: 'Stage 5: Repair in progress. Work order #WO-4921 issued. Asphalt milling machine and crew on site.',
-      },
-    ],
-  },
-  {
-    id: 'RGD-2026-6920',
-    category: 'Pothole',
-    severity: 'Critical',
-    description: 'Severe void repaired with hot-mix patch and dense-graded asphalt compaction.',
-    imageUrl: '/samples/road-multi-3.jpg',
-    beforeImages: ['/samples/road-pothole-1.jpg'],
-    duringImages: ['/samples/road-multi-3.jpg'],
-    afterImages: ['/samples/road-crack-2.jpg'],
-    currentStage: 'Closed',
-    assignedDepartment: 'Municipal Rapid Patch Division',
-    assignedCrew: 'Rapid Patch Division',
-    reopenedCount: 0,
-    location: {
-      latitude: 37.785512,
-      longitude: -122.421190,
-      address: 'Van Ness Ave & Geary Blvd, San Francisco, CA 94109',
-      city: 'San Francisco',
-      isManualCorrection: false,
-      accuracyMeters: 4.0,
-    },
-    status: 'Resolved',
-    submittedAt: 'Nov 2, 2026',
-    updatedAt: 'Nov 5, 2026',
-    citizenId: 'CIT-2026-9041',
-    citizenName: 'Marcus Vance',
-    timeline: [
-      {
-        status: 'Submitted',
-        timestamp: 'Nov 2, 2026',
-        note: 'Report submitted by citizen.',
-      },
-      {
-        status: 'Under Review',
-        timestamp: 'Nov 3, 2026',
-        note: 'Stage 2: Admin verified as severe pothole hazard.',
-      },
-      {
-        status: 'In Progress',
-        timestamp: 'Nov 4, 2026',
-        note: 'Stage 5: Repair in progress. Repair crew dispatched to site.',
-      },
-      {
-        status: 'Resolved',
-        timestamp: 'Nov 5, 2026',
-        note: 'Stage 8: Closed. Permanent hot-mix patch laid and edge sealed. Quality inspection signed off.',
-      },
-    ],
-  },
-];
+const SEED_REPORTS: RoadDamageReport[] = [];
+
+const LEGACY_SEED_IDS = new Set([
+  'RGD-2026-8912',
+  'RGD-2026-8194',
+  'RGD-2026-7841',
+  'RGD-2026-7312',
+  'RGD-2026-6920',
+  'SCAN-CANONICAL-01',
+]);
+
+const isLegacySeed = (r: any) =>
+  LEGACY_SEED_IDS.has(r?.id) ||
+  r?.citizenId === 'AUTONOMOUS-CV-SCANNER' ||
+  r?.citizenName === 'RoadSentinel Edge Detector';
 
 const ReportsContext = createContext<ReportsContextType | undefined>(undefined);
 
@@ -455,14 +273,18 @@ export const ReportsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Load from localStorage and merge with live FastAPI backend database
   useEffect(() => {
-    let baseList = SEED_REPORTS;
+    let baseList: RoadDamageReport[] = [];
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
-        baseList = JSON.parse(stored);
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          baseList = parsed.filter((r: any) => !isLegacySeed(r));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(baseList));
+        }
       }
     } catch {
-      baseList = SEED_REPORTS;
+      baseList = [];
     }
     setReports(baseList);
 
@@ -481,6 +303,24 @@ export const ReportsProvider: React.FC<{ children: React.ReactNode }> = ({ child
               const reportId = (br.id && typeof br.id === 'string' && br.id.startsWith('RGD-'))
                 ? br.id
                 : generatePotholeId();
+              const defectsList = (br.defects || []).map((d: any) => ({
+                id: d.id,
+                type: d.type,
+                raw_class: d.raw_class,
+                severity: d.severity,
+                severity_score: d.severity_score,
+                confidence: d.confidence,
+                box: d.box,
+                dimensions: d.dimensions || {
+                  widthCm,
+                  heightCm,
+                  estimatedDepthMm: depthMm,
+                  areaCm2: widthCm * heightCm,
+                },
+                urgency: d.urgency || (d.severity === 'Critical' ? 'Immediate' : 'Priority (48h)'),
+                repairMethod: d.repair_method || d.repairMethod || 'Hot-mix asphalt patch and compaction',
+              }));
+
               return {
                 id: reportId,
                 category: (br.potholes_count > 0 ? 'Pothole' : 'Longitudinal Crack') as DamageCategory,
@@ -503,6 +343,7 @@ export const ReportsProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   estimatedDepthMm: depthMm,
                   areaCm2: widthCm * heightCm,
                 },
+                defects: defectsList,
                 location: {
                   latitude: br.latitude || 37.7749,
                   longitude: br.longitude || -122.4194,
@@ -657,6 +498,7 @@ export const ReportsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       aiDetection: data.aiDetection,
       repairMethod: data.repairMethod,
       dimensions: data.dimensions,
+      defects: data.defects,
       location: data.location,
       altitude: data.altitude,
       gpsAccuracy: data.gpsAccuracy ?? data.location.accuracyMeters,
@@ -952,6 +794,16 @@ export const ReportsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     saveReports(SEED_REPORTS);
   };
 
+  const clearAllReports = async () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      await fetch('http://127.0.0.1:8000/api/reports', { method: 'DELETE' }).catch(() => {});
+    } catch (e) {
+      console.debug('Error clearing reports:', e);
+    }
+    setReports([]);
+  };
+
   const filteredReports = reports.filter((r) => {
     if (filterStatus === 'All') return true;
     return r.status.toLowerCase() === filterStatus.toLowerCase();
@@ -982,6 +834,7 @@ export const ReportsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         uploadProgressPhoto,
         stats,
         resetToSampleReports,
+        clearAllReports,
       }}
     >
       {children}

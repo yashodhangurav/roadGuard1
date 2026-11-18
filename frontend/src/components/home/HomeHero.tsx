@@ -59,7 +59,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({ onOpenDemo }) => {
           {/* Explore Platform Button */}
           <motion.div {...buttonMotion} className="w-full sm:w-auto">
             <Link
-              to="/detection"
+              to="/login"
               className="btn btn-light btn-lg shadow-btn-light w-full sm:w-auto text-[15px]"
             >
               <Eye className="w-4 h-4 text-amber" />

@@ -6,6 +6,7 @@ from datetime import datetime
 
 from app.core.config import settings
 from app.services.yolo_service import yolo_service
+from app.services.video_service import video_service
 from app.services.phash_service import phash_service
 from app.services.orb_service import orb_service
 from app.schemas.detection import DetectionResponse
@@ -103,7 +104,7 @@ async def process_image_upload(
 
             for d in result.defects:
                 defect_orm = DefectItemORM(
-                    id=d.id,
+                    id=f"{result.imageId}_{d.id}",
                     report_id=result.imageId,
                     type=d.type,
                     raw_class=d.raw_class,
@@ -166,13 +167,14 @@ ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
     "/detect/video",
     response_model=DetectionResponse,
     summary="Detect road damage from uploaded video footage",
-    description="Samples video frames, executes YOLO inference across frames, detects potholes and distresses, generates an annotated keyframe, and logs report to database.",
+    description="Samples video frames, executes YOLO inference across frames, tracks potholes with temporal duplicate suppression, generates an annotated MP4 video and keyframes, and logs report to database.",
 )
 async def detect_road_video(
     file: UploadFile = File(...),
     location: Optional[str] = Form(None),
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
+    sample_fps: Optional[float] = Form(None),
     db: Session = Depends(get_db)
 ):
     ext = os.path.splitext(file.filename or "")[1].lower()
@@ -196,8 +198,18 @@ async def detect_road_video(
             detail="The uploaded video file is empty (0 bytes)."
         )
 
+    if len(content) > settings.MAX_VIDEO_FILE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Video file size exceeds maximum allowed limit of {settings.MAX_VIDEO_FILE_SIZE_MB}MB."
+        )
+
     try:
-        result = yolo_service.detect_video(content, file.filename or "road_video.mp4")
+        result = video_service.process_video(
+            video_bytes=content,
+            original_filename=file.filename or "road_video.mp4",
+            sample_fps=sample_fps,
+        )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     except Exception as e:
@@ -232,7 +244,7 @@ async def detect_road_video(
 
             for d in result.defects:
                 defect_orm = DefectItemORM(
-                    id=d.id,
+                    id=f"{result.imageId}_{d.id}",
                     report_id=result.imageId,
                     type=d.type,
                     raw_class=d.raw_class,

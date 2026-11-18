@@ -50,7 +50,7 @@ export const RoadImageAnalysis: React.FC<RoadImageAnalysisProps> = ({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
 
   // Interactive inspection state
-  const [selectedDefectId, setSelectedDefectId] = useState<string | null>('DEF-101-01');
+  const [selectedDefectId, setSelectedDefectId] = useState<string | null>('POT-01');
   const [hoveredDefectId, setHoveredDefectId] = useState<string | null>(null);
   const [showBoundingBoxes, setShowBoundingBoxes] = useState<boolean>(true);
   const [showConfidenceTags, setShowConfidenceTags] = useState<boolean>(true);
@@ -459,16 +459,19 @@ export const RoadImageAnalysis: React.FC<RoadImageAnalysisProps> = ({
                       {/* Floating Defect Chip Tag */}
                       {showConfidenceTags && (
                         <div
-                          className={`absolute -top-7 left-0 px-2 py-0.5 rounded text-[10px] font-mono font-medium tracking-tight whitespace-nowrap shadow-md backdrop-blur-md transition-all ${
+                          className={`absolute -top-7 left-0 px-2 py-0.5 rounded text-[10px] font-mono font-medium tracking-tight whitespace-nowrap shadow-md backdrop-blur-md transition-all flex items-center gap-1.5 ${
                             isHighlighted
                               ? 'bg-neutral-900 border border-white/40 text-white scale-105 z-30'
                               : 'bg-black/80 border border-white/20 text-neutral-300'
                           }`}
                         >
-                          <span className="font-semibold text-[#d97757] mr-1">{defect.type}</span>
-                          <span className="text-white font-mono">{defect.confidence}%</span>
+                          <span className="font-bold px-1.5 py-0.2 rounded bg-[#d97757]/30 text-[#d97757] border border-[#d97757]/50">
+                            {defect.id}
+                          </span>
+                          <span className="font-semibold text-white">{defect.type}</span>
+                          <span className="text-emerald-400 font-mono">{defect.confidence}%</span>
                           {defect.dimensions.estimatedDepthMm && (
-                            <span className="ml-1 text-neutral-400">
+                            <span className="text-amber-300">
                               · {defect.dimensions.estimatedDepthMm}mm
                             </span>
                           )}
@@ -563,7 +566,7 @@ export const RoadImageAnalysis: React.FC<RoadImageAnalysisProps> = ({
                     </p>
                   </div>
                 ) : (
-                  currentResult?.defects.map((defect, idx) => {
+                  currentResult?.defects.map((defect) => {
                     const isSelected = selectedDefectId === defect.id;
                     const isHovered = hoveredDefectId === defect.id;
 
@@ -584,8 +587,8 @@ export const RoadImageAnalysis: React.FC<RoadImageAnalysisProps> = ({
                         {/* Title Row */}
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
-                            <span className="w-5 h-5 rounded bg-white/5 border border-white/10 flex items-center justify-center text-[11px] font-mono text-neutral-400">
-                              #{idx + 1}
+                            <span className="px-2 py-0.5 rounded bg-[#d97757]/20 border border-[#d97757]/40 flex items-center justify-center text-[11px] font-mono font-bold text-[#d97757]">
+                              {defect.id}
                             </span>
                             <span className="text-sm font-semibold text-white">{defect.type}</span>
                           </div>

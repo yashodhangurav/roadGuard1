@@ -11,14 +11,17 @@ import {
   AlertCircle,
   CheckCircle2,
   Sparkles,
+  UserCheck,
+  ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { EASE_SWIFT } from '../styles/motion';
 
 export const CitizenLogin: React.FC = () => {
-  const { login, loginAsDemoUser } = useAuth();
+  const { login, loginAsDemoCitizen, loginAsDemoAdmin } = useAuth();
   const navigate = useNavigate();
 
+  const [roleMode, setRoleMode] = useState<'citizen' | 'admin'>('citizen');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
@@ -26,32 +29,39 @@ export const CitizenLogin: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [forgotPasswordSubmitted, setForgotPasswordSubmitted] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setIsLoading(true);
 
-    const res = await login(email, password, rememberMe);
+    const res = await login(email, password, rememberMe, roleMode);
     setIsLoading(false);
 
     if (res.success) {
-      setSuccessMessage('Login successful! Redirecting to Citizen Portal...');
+      setSuccessMessage(`Login successful! Redirecting to ${roleMode === 'admin' ? 'Admin' : 'Citizen'} Workspace...`);
       setTimeout(() => {
-        navigate('/dashboard');
-      }, 700);
+        navigate('/');
+      }, 500);
     } else {
       setErrorMessage(res.error || 'Invalid email or password.');
     }
   };
 
-  const handleDemoLogin = () => {
-    loginAsDemoUser();
-    setSuccessMessage('Logged in as verified demo citizen!');
+  const handleDemoCitizenLogin = () => {
+    loginAsDemoCitizen();
+    setSuccessMessage('Logged in as verified Demo Citizen (Marcus Vance)!');
     setTimeout(() => {
-      navigate('/dashboard');
-    }, 600);
+      navigate('/');
+    }, 400);
+  };
+
+  const handleDemoAdminLogin = () => {
+    loginAsDemoAdmin();
+    setSuccessMessage('Logged in as verified Demo Admin (Chief Engineer Sarah Lin)!');
+    setTimeout(() => {
+      navigate('/');
+    }, 400);
   };
 
   return (
@@ -64,7 +74,7 @@ export const CitizenLogin: React.FC = () => {
           className="rounded-3xl border border-line-2 bg-gradient-to-b from-[#14151e]/95 to-[#0b0c10]/95 backdrop-blur-2xl p-7 sm:p-9 shadow-2xl"
         >
           {/* Brand & Title */}
-          <div className="text-center mb-8">
+          <div className="text-center mb-6">
             <Link to="/" className="inline-flex items-center gap-2 mb-4 group">
               <div className="w-8 h-8 rounded-lg bg-surface-2 border border-line-2 flex items-center justify-center text-amber">
                 <Shield className="w-4 h-4" />
@@ -74,22 +84,68 @@ export const CitizenLogin: React.FC = () => {
               </span>
             </Link>
             <h1 className="text-2xl font-bold text-white tracking-tight">
-              Citizen Portal Login
+              Sign In to RoadGuard
             </h1>
             <p className="text-xs text-text-3 mt-1.5">
-              Access your submitted road reports and municipal repair tracking.
+              Access your role-based workspace with civilian or administrative privileges.
             </p>
           </div>
 
-          {/* Quick Demo Fill Pill */}
-          <button
-            type="button"
-            onClick={handleDemoLogin}
-            className="w-full mb-6 py-2 px-3 rounded-xl border border-amber/35 bg-amber/10 hover:bg-amber/20 text-xs font-mono text-amber flex items-center justify-center gap-2 transition cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Click for One-Click Demo Citizen Login</span>
-          </button>
+          {/* Role Mode Selector Toggle */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-white/[0.03] border border-white/10 mb-6 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setRoleMode('citizen');
+                setErrorMessage(null);
+              }}
+              className={`py-2 px-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                roleMode === 'citizen'
+                  ? 'bg-amber text-white shadow-sm font-semibold'
+                  : 'text-text-3 hover:text-white'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Citizen</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRoleMode('admin');
+                setErrorMessage(null);
+              }}
+              className={`py-2 px-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                roleMode === 'admin'
+                  ? 'bg-purple-600 text-white shadow-sm font-semibold'
+                  : 'text-text-3 hover:text-white'
+              }`}
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Municipal Admin</span>
+            </button>
+          </div>
+
+          {/* One-Click Quick Demo Buttons */}
+          <div className="space-y-2 mb-6">
+            <button
+              type="button"
+              onClick={handleDemoCitizenLogin}
+              className="w-full py-2 px-3 rounded-xl border border-amber/35 bg-amber/10 hover:bg-amber/20 text-xs font-mono text-amber flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>One-Click Demo Citizen (CIT-2026-9041)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDemoAdminLogin}
+              className="w-full py-2 px-3 rounded-xl border border-purple-500/35 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-mono text-purple-300 flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>One-Click Demo Admin (Sarah Lin)</span>
+            </button>
+          </div>
 
           {/* Messages */}
           {errorMessage && (
@@ -119,7 +175,7 @@ export const CitizenLogin: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
+                  placeholder={roleMode === 'admin' ? 'admin@roadguard.ai' : 'citizen@roadguard.ai'}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface border border-line text-xs text-text placeholder-text-4 focus:outline-none focus:border-amber transition"
                 />
               </div>
@@ -130,13 +186,6 @@ export const CitizenLogin: React.FC = () => {
                 <label className="block text-xs font-mono text-text-3 uppercase tracking-wider">
                   Password
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setForgotPasswordSubmitted(!forgotPasswordSubmitted)}
-                  className="text-[11px] text-amber hover:underline cursor-pointer"
-                >
-                  Forgot password?
-                </button>
               </div>
               <div className="relative">
                 <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-text-4" />
@@ -158,12 +207,6 @@ export const CitizenLogin: React.FC = () => {
               </div>
             </div>
 
-            {forgotPasswordSubmitted && (
-              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-line text-[11px] font-mono text-amber">
-                Demo environment: You can log in using any email and password (min 6 characters) or use the demo button above.
-              </div>
-            )}
-
             <div className="flex items-center justify-between pt-1">
               <label className="flex items-center gap-2 cursor-pointer text-xs text-text-2">
                 <input
@@ -179,13 +222,17 @@ export const CitizenLogin: React.FC = () => {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full mt-2 py-2.5 rounded-xl bg-amber hover:bg-[#c66848] text-white text-xs font-semibold shadow-[0_0_20px_rgba(217,119,87,0.35)] transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+              className={`w-full mt-2 py-2.5 rounded-xl text-white text-xs font-semibold shadow-md transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60 ${
+                roleMode === 'admin'
+                  ? 'bg-purple-600 hover:bg-purple-500 shadow-purple-600/30'
+                  : 'bg-amber hover:bg-[#c66848] shadow-amber/30'
+              }`}
             >
               {isLoading ? (
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
                 <>
-                  <span>Sign In to Portal</span>
+                  <span>Sign In as {roleMode === 'admin' ? 'Municipal Admin' : 'Citizen'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -196,7 +243,7 @@ export const CitizenLogin: React.FC = () => {
           <div className="mt-6 pt-5 border-t border-line/60 text-center text-xs text-text-3">
             <span>Don't have an account? </span>
             <Link to="/signup" className="text-amber hover:underline font-semibold">
-              Create an account
+              Create a citizen account
             </Link>
           </div>
         </motion.div>

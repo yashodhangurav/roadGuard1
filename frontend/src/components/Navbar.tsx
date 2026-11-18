@@ -14,12 +14,8 @@ interface NavbarProps {
 
 const PUBLIC_NAV_LINKS = [
   { label: 'Home', href: '/' },
-  { label: 'Detection', href: '/detection' },
-  { label: 'Mapping', href: '/mapping' },
-  { label: 'Analysis', href: '/analysis' },
-  { label: 'Reports', href: '/reports' },
-  { label: 'AI Assistant', href: '/ai-assistant' },
-  { label: 'About', href: '/about' },
+  { label: 'Sign In', href: '/login' },
+  { label: 'Register', href: '/signup' },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -34,11 +30,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const handleGetStarted = () => {
     if (isAuthenticated) {
-      navigate('/dashboard');
-    } else if (onOpenAuth) {
-      onOpenAuth('signup');
+      navigate('/');
     } else {
-      navigate('/signup');
+      navigate('/login');
     }
   };
 
@@ -133,12 +127,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           {isAuthenticated ? (
             <div className="flex items-center gap-2">
               <Link
-                to="/dashboard"
+                to="/"
                 className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-amber/40 bg-amber/10 hover:bg-amber/20 text-white text-xs font-semibold transition cursor-pointer"
-                title="Open Citizen Dashboard"
+                title="Open Role Workspace"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Dashboard ({user?.name.split(' ')[0]})</span>
+                <span>Workspace ({user?.name.split(' ')[0]})</span>
               </Link>
 
               {onOpenReportModal && (
@@ -169,7 +163,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="btn btn-light btn-sm shadow-btn-light"
             {...buttonMotion}
           >
-            <span>{isAuthenticated ? 'My Dashboard' : 'Get Started'}</span>
+            <span>{isAuthenticated ? 'Enter Workspace' : 'Get Started'}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </motion.button>
 

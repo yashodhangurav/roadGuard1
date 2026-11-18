@@ -103,6 +103,7 @@ export const ReportIssueModal: React.FC<ReportIssueModalProps> = ({
   // AI Scanning State
   const [isScanningAI, setIsScanningAI] = useState<boolean>(false);
   const [aiScanDone, setAiScanDone] = useState<boolean>(false);
+  const [allDetectedDefects, setAllDetectedDefects] = useState<any[]>([]);
   const [aiDetectedDefect, setAiDetectedDefect] = useState<{
     id?: string;
     type: string;
@@ -203,6 +204,8 @@ export const ReportIssueModal: React.FC<ReportIssueModalProps> = ({
           setAnnotatedImage(result.annotatedImageUrl);
           setShowAnnotated(true);
         }
+
+        setAllDetectedDefects(result.defects || []);
 
         setAiDetectedDefect({
           id: top.id,
@@ -642,6 +645,17 @@ export const ReportIssueModal: React.FC<ReportIssueModalProps> = ({
           aiDetection: aiDetectedDefect?.type,
           repairMethod: aiDetectedDefect?.repairMethod,
           dimensions: aiDetectedDefect?.dimensions,
+          defects: allDetectedDefects.map((d: any) => ({
+            id: d.id,
+            type: d.type,
+            raw_class: d.raw_class,
+            severity: d.severity,
+            confidence: d.confidence,
+            box: d.box,
+            dimensions: d.dimensions,
+            urgency: d.urgency,
+            repairMethod: d.repairMethod,
+          })),
           location: reportLocation,
           altitude,
           gpsAccuracy: gpsAccuracy || undefined,
@@ -675,6 +689,7 @@ export const ReportIssueModal: React.FC<ReportIssueModalProps> = ({
     setAnnotatedImage(null);
     setShowAnnotated(false);
     setAiDetectedDefect(null);
+    setAllDetectedDefects([]);
     setAiScanDone(false);
     setIsScanningAI(false);
     setGeotagVerified(false);

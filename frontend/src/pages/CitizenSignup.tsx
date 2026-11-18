@@ -52,10 +52,10 @@ export const CitizenSignup: React.FC = () => {
     setIsLoading(false);
 
     if (res.success) {
-      setSuccessMessage('Account registered successfully! Redirecting...');
+      setSuccessMessage('Account registered successfully! Redirecting to Citizen Workspace...');
       setTimeout(() => {
-        navigate('/dashboard');
-      }, 700);
+        navigate('/');
+      }, 500);
     } else {
       setErrorMessage(res.error || 'Failed to create account.');
     }

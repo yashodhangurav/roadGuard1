@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.core.config import settings
+from app.core.auth import get_optional_user, require_admin, AuthenticatedUser
 from app.services.yolo_service import yolo_service
 from app.services.phash_service import phash_service
 from app.services.orb_service import orb_service
@@ -154,8 +155,15 @@ async def sync_report(
     capture_method: str = Form("in_app_camera", description="Method of capture: 'in_app_camera' or 'existing_geotagged_upload'"),
     camera_make: Optional[str] = Form(None, description="Camera device manufacturer"),
     camera_model: Optional[str] = Form(None, description="Camera hardware model"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    optional_user: Optional[AuthenticatedUser] = Depends(get_optional_user)
 ):
+    # Enforce verified citizen identity from server token if present
+    if optional_user and optional_user.user_id:
+        citizen_id = optional_user.user_id
+        if optional_user.name and optional_user.name != "Authenticated User":
+            citizen_name = optional_user.name
+
     # 1. Validate UUID format
     clean_client_id = client_report_id.strip()
     if not clean_client_id or len(clean_client_id) < 5:
@@ -549,7 +557,7 @@ async def sync_report(
 
         for d in det_result.defects:
             defect_orm = DefectItemORM(
-                id=d.id,
+                id=f"{clean_client_id}_{d.id}",
                 report_id=clean_client_id,
                 type=d.type,
                 raw_class=d.raw_class,
@@ -622,6 +630,34 @@ async def sync_report(
         }
     }
 
+@router.delete(
+    "/reports",
+    summary="Delete all existing road damage inspection reports",
+    description="Wipes all inspection records and defect items from both SQLite and MongoDB Atlas.",
+)
+def delete_all_reports(db: Session = Depends(get_db)):
+    # 1. Clear SQLite
+    del_defects = db.query(DefectItemORM).delete()
+    del_reports = db.query(InspectionReportORM).delete()
+    db.commit()
+
+    # 2. Clear MongoDB Atlas if reachable
+    mongo_count = 0
+    try:
+        col = get_reports_collection()
+        res = col.delete_many({})
+        mongo_count = res.deleted_count
+    except Exception:
+        pass
+
+    return {
+        "success": True,
+        "message": "All existing reports successfully deleted",
+        "deleted_sqlite_reports": del_reports,
+        "deleted_sqlite_defects": del_defects,
+        "deleted_mongodb_reports": mongo_count,
+    }
+
 @router.get(
     "/reports",
     response_model=List[ReportSummarySchema],
@@ -665,6 +701,33 @@ def get_reports(
                 a_imgs = json.loads(r.after_images_json)
         except Exception:
             pass
+
+        defects_list = []
+        for d in (r.defects or []):
+            clean_id = d.id.split('_', 1)[1] if '_' in d.id else d.id
+            defects_list.append(DefectItemSchema(
+                id=clean_id,
+                report_id=r.id,
+                type=d.type,
+                raw_class=d.raw_class,
+                severity=d.severity,
+                severity_score=d.severity_score,
+                confidence=d.confidence,
+                box={
+                    "x": d.box_x,
+                    "y": d.box_y,
+                    "width": d.box_width,
+                    "height": d.box_height,
+                },
+                dimensions={
+                    "widthCm": d.width_cm,
+                    "heightCm": d.height_cm,
+                    "estimatedDepthMm": d.estimated_depth_mm,
+                    "areaCm2": d.area_cm2,
+                },
+                urgency=d.urgency,
+                repair_method=d.repair_method,
+            ))
 
         results.append(ReportSummarySchema(
             id=r.id,
@@ -713,6 +776,7 @@ def get_reports(
             original_image_url=r.original_image_path,
             stamped_image_path=r.stamped_image_path or r.image_url,
             stamped_image_url=r.stamped_image_path or r.image_url,
+            defects=defects_list,
         ))
     return results
 
@@ -890,9 +954,10 @@ def get_report_by_id(report_id: str, db: Session = Depends(get_db)):
         )
 
     defects = []
-    for d in report.defects:
+    for d in (report.defects or []):
+        clean_id = d.id.split('_', 1)[1] if '_' in d.id else d.id
         defects.append(DefectItemSchema(
-            id=d.id,
+            id=clean_id,
             report_id=d.report_id,
             type=d.type,
             raw_class=d.raw_class,
@@ -1309,8 +1374,15 @@ def get_report_progress(report_id: str, db: Session = Depends(get_db)):
 def advance_report_progress_stage(
     report_id: str,
     payload: ProgressStageUpdateRequestSchema,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    optional_user: Optional[AuthenticatedUser] = Depends(get_optional_user)
 ):
+    if optional_user and optional_user.role == "citizen" and payload.stage in ("Admin verified", "Closed"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Citizen role cannot verify or close infrastructure incidents. Administrator privileges required."
+        )
+
     if payload.stage not in VALID_PROGRESS_STAGES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

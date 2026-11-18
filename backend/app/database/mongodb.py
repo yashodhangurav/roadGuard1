@@ -3,6 +3,7 @@ import logging
 import uuid
 from typing import Optional, Dict, Any, Tuple, List
 from datetime import datetime
+import numpy as np
 from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.database import Database
@@ -53,6 +54,11 @@ def get_maintainers_collection() -> Collection:
     db = get_mongo_db()
     return db["maintainers"]
 
+def get_video_detections_collection() -> Collection:
+    """Return the video_detections collection."""
+    db = get_mongo_db()
+    return db["video_detections"]
+
 def init_mongodb():
     """Ensure indexes exist for performance and idempotency."""
     try:
@@ -86,6 +92,13 @@ def init_mongodb():
         m_col.create_index("email", unique=True, name="idx_maintainer_email_unique")
         m_col.create_index("status", name="idx_maintainer_status")
         m_col.create_index("id", unique=True, name="idx_maintainer_id_unique")
+
+        # Initialize video detections collection indexes
+        v_col = get_video_detections_collection()
+        v_col.create_index("job_id", unique=True, name="idx_video_job_id_unique")
+        v_col.create_index("user_id", name="idx_video_user_id")
+        v_col.create_index([("created_at", -1)], name="idx_video_created_at_desc")
+        v_col.create_index("processing_status", name="idx_video_status")
 
         logger.info("MongoDB Atlas indexes initialized successfully.")
     except Exception as e:
@@ -859,6 +872,250 @@ def update_report_ai_repair_verification(
     except Exception as e:
         logger.error(f"Error updating AI repair verification for {report_id}: {e}")
         return False, None
+
+# ============================================================================
+# VIDEO POTHOLE DETECTION REPOSITORY (MONGODB ATLAS WITH RESILIENT FALLBACK)
+# ============================================================================
+
+_local_video_jobs: Dict[str, Dict[str, Any]] = {}
+
+def create_video_job_record(
+    job_id: str,
+    user_id: str,
+    original_filename: str,
+    video_duration: float,
+    total_frames: int,
+    video_storage_path: str,
+) -> Dict[str, Any]:
+    """
+    Creates an initial video processing record in MongoDB Atlas.
+    """
+    now = datetime.utcnow()
+    doc = {
+        "job_id": job_id,
+        "user_id": user_id,
+        "original_filename": original_filename,
+        "video_duration": round(video_duration, 2),
+        "processing_status": "PENDING",
+        "total_frames": total_frames,
+        "processed_frames": 0,
+        "progress_percentage": 0.0,
+        "unique_potholes": 0,
+        "unique_cracks": 0,
+        "total_defects": 0,
+        "detection_results": [],
+        "annotated_video_reference": None,
+        "annotated_image_reference": None,
+        "video_storage_path": video_storage_path,
+        "error": None,
+        "created_at": now,
+        "completed_at": None,
+    }
+    
+    # Store in memory fallback
+    _local_video_jobs[job_id] = doc.copy()
+    
+    try:
+        col = get_video_detections_collection()
+        col.insert_one(doc)
+    except Exception as e:
+        logger.warning(f"Could not persist video job {job_id} to MongoDB Atlas (using fallback cache): {e}")
+        
+    return sanitize_mongo_doc(doc)
+
+def update_video_job_progress(
+    job_id: str,
+    processed_frames: int,
+    total_frames: int,
+    progress_percentage: float,
+    status: str = "PROCESSING"
+) -> bool:
+    """
+    Updates the live progress of an active video processing job.
+    """
+    if job_id in _local_video_jobs:
+        _local_video_jobs[job_id]["processed_frames"] = processed_frames
+        _local_video_jobs[job_id]["total_frames"] = total_frames
+        _local_video_jobs[job_id]["progress_percentage"] = round(progress_percentage, 1)
+        _local_video_jobs[job_id]["processing_status"] = status
+        
+    try:
+        col = get_video_detections_collection()
+        col.update_one(
+            {"job_id": job_id},
+            {"$set": {
+                "processed_frames": processed_frames,
+                "total_frames": total_frames,
+                "progress_percentage": round(progress_percentage, 1),
+                "processing_status": status,
+                "updated_at": datetime.utcnow()
+            }}
+        )
+        return True
+    except Exception as e:
+        logger.debug(f"Progress update write to MongoDB failed for {job_id}: {e}")
+        return False
+
+def complete_video_job(
+    job_id: str,
+    detection_response_dict: Dict[str, Any],
+    annotated_video_ref: str,
+    annotated_image_ref: str,
+) -> bool:
+    """
+    Marks a video processing job as COMPLETED and stores full analytics in MongoDB Atlas.
+    """
+    now = datetime.utcnow()
+    defects = detection_response_dict.get("defects", [])
+    stats = detection_response_dict.get("stats", {})
+    video_stats = detection_response_dict.get("videoStats", {})
+    
+    potholes_count = stats.get("potholesCount", 0)
+    cracks_count = stats.get("cracksCount", 0)
+    total_defects = stats.get("totalDefects", len(defects))
+    
+    # Compute confidence metrics
+    confidences = [float(d.get("confidence", 0.0)) for d in defects]
+    avg_conf = video_stats.get("averageConfidence", 0.0)
+    med_conf = round(float(np.median(confidences)), 1) if confidences else 0.0
+    min_conf = min(confidences, default=0.0)
+    max_conf = max(confidences, default=0.0)
+    std_conf = round(float(np.std(confidences)), 1) if confidences else 0.0
+
+    bins = {"0-20%": 0, "20-40%": 0, "40-60%": 0, "60-80%": 0, "80-100%": 0}
+    for c in confidences:
+        if c < 20.0:
+            bins["0-20%"] += 1
+        elif c < 40.0:
+            bins["20-40%"] += 1
+        elif c < 60.0:
+            bins["40-60%"] += 1
+        elif c < 80.0:
+            bins["60-80%"] += 1
+        else:
+            bins["80-100%"] += 1
+
+    # GPS Geotag inspection
+    geotagged_defects = [d for d in defects if d.get("coordinates") is not None]
+    has_gps = bool(geotagged_defects or video_stats.get("hasGps", False))
+
+    update_data = {
+        "processing_status": "COMPLETED",
+        "processed_frames": video_stats.get("processedFrames", video_stats.get("totalFrames", 0)),
+        "total_frames": video_stats.get("totalFrames", 0),
+        "progress_percentage": 100.0,
+        "unique_potholes": potholes_count,
+        "unique_cracks": cracks_count,
+        "total_defects": total_defects,
+        "detection_results": defects,
+        "tracking_algorithm": video_stats.get("trackingAlgorithm", "ByteTrack Dual-Stage Association"),
+        "confidence_statistics": {
+            "average_confidence": avg_conf,
+            "median_confidence": med_conf,
+            "max_confidence": max_conf,
+            "min_confidence": min_conf,
+            "std_dev_confidence": std_conf,
+            "distribution_bins": bins,
+        },
+        "severity_statistics": {
+            "critical_count": stats.get("criticalCount", 0),
+            "high_count": sum(1 for d in defects if d.get("severity") == "High"),
+            "medium_count": sum(1 for d in defects if d.get("severity") == "Medium"),
+            "low_count": sum(1 for d in defects if d.get("severity") == "Low"),
+            "overall_condition": stats.get("overallCondition", "Good"),
+            "pci_score": stats.get("pciScore", 100.0),
+            "hazard_index": stats.get("hazardIndex", 0.0),
+            "estimated_patch_tons": stats.get("estimatedPatchTons", 0.0),
+            "severity_type": "ESTIMATED_VISUAL_PROXY",
+            "is_verified": False,
+            "severity_basis": "Deterministic Visual Proxy: Area Fraction + Shadow Contrast + Roughness Gradient",
+        },
+        "detection_frequency": video_stats.get("frequencyStats"),
+        "segment_analytics": video_stats.get("segmentStats"),
+        "performance": video_stats.get("performanceStats"),
+        "gps_telemetry": {
+            "has_gps": has_gps,
+            "gps_source": "GPX_TRACK" if has_gps else "NONE",
+            "geotagged_defects_count": len(geotagged_defects),
+            "route_points_count": len(geotagged_defects),
+            "route_coordinates": [
+                [d["coordinates"]["latitude"], d["coordinates"]["longitude"]]
+                for d in geotagged_defects if "coordinates" in d and d["coordinates"]
+            ],
+        },
+        "annotated_video_reference": annotated_video_ref,
+        "annotated_image_reference": annotated_image_ref,
+        "completed_at": now,
+        "error": None,
+    }
+    
+    if job_id in _local_video_jobs:
+        _local_video_jobs[job_id].update(update_data)
+        
+    try:
+        col = get_video_detections_collection()
+        col.update_one({"job_id": job_id}, {"$set": update_data})
+        return True
+    except Exception as e:
+        logger.warning(f"Could not persist completion of video job {job_id} to MongoDB Atlas: {e}")
+        return False
+
+def fail_video_job(job_id: str, error_message: str) -> bool:
+    """
+    Marks a video processing job as FAILED and logs error details.
+    """
+    now = datetime.utcnow()
+    update_data = {
+        "processing_status": "FAILED",
+        "error": error_message,
+        "completed_at": now,
+    }
+    if job_id in _local_video_jobs:
+        _local_video_jobs[job_id].update(update_data)
+        
+    try:
+        col = get_video_detections_collection()
+        col.update_one({"job_id": job_id}, {"$set": update_data})
+        return True
+    except Exception as e:
+        logger.warning(f"Could not update failed video job {job_id} in MongoDB Atlas: {e}")
+        return False
+
+def get_video_job(job_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Fetches a video processing record by job_id from MongoDB Atlas (with fallback).
+    """
+    try:
+        col = get_video_detections_collection()
+        doc = col.find_one({"job_id": job_id})
+        if doc:
+            return sanitize_mongo_doc(doc)
+    except Exception as e:
+        logger.debug(f"MongoDB read error for video job {job_id}: {e}")
+        
+    if job_id in _local_video_jobs:
+        return sanitize_mongo_doc(_local_video_jobs[job_id])
+    return None
+
+def list_video_jobs_by_user(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+    """
+    Returns history of video analyses for a specific user ordered by created_at desc.
+    """
+    results = []
+    try:
+        col = get_video_detections_collection()
+        cursor = col.find({"user_id": user_id}).sort("created_at", -1).limit(limit)
+        for doc in cursor:
+            results.append(sanitize_mongo_doc(doc))
+        if results:
+            return results
+    except Exception as e:
+        logger.debug(f"MongoDB list error for user {user_id}: {e}")
+        
+    # Fallback to local memory cache
+    user_jobs = [doc for doc in _local_video_jobs.values() if doc.get("user_id") == user_id]
+    user_jobs.sort(key=lambda d: d.get("created_at") or datetime.min, reverse=True)
+    return [sanitize_mongo_doc(d) for d in user_jobs[:limit]]
 
 
 

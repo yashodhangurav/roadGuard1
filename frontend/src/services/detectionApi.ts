@@ -105,7 +105,7 @@ export const ROAD_PRESETS: RoadSamplePreset[] = [
     imageUrl: '/samples/road-pothole-1.jpg',
     defects: [
       {
-        id: 'DEF-101-01',
+        id: 'POT-01',
         type: 'Pothole',
         severity: 'Critical',
         confidence: 97.4,
@@ -120,7 +120,7 @@ export const ROAD_PRESETS: RoadSamplePreset[] = [
         repairMethod: 'Hot-mix asphalt patch with edge milling and tack coat bonding',
       },
       {
-        id: 'DEF-101-02',
+        id: 'CRK-01',
         type: 'Longitudinal Crack',
         severity: 'Medium',
         confidence: 91.2,
@@ -204,7 +204,7 @@ export const ROAD_PRESETS: RoadSamplePreset[] = [
     imageUrl: '/samples/road-multi-3.jpg',
     defects: [
       {
-        id: 'DEF-303-01',
+        id: 'POT-01',
         type: 'Pothole',
         severity: 'Critical',
         confidence: 98.2,
@@ -219,7 +219,7 @@ export const ROAD_PRESETS: RoadSamplePreset[] = [
         repairMethod: 'Subbase gravel compaction and high-performance hot mix fill',
       },
       {
-        id: 'DEF-303-02',
+        id: 'DEF-01',
         type: 'Surface Deterioration',
         severity: 'High',
         confidence: 93.6,
@@ -234,7 +234,7 @@ export const ROAD_PRESETS: RoadSamplePreset[] = [
         repairMethod: 'Infrared asphalt rehabilitation and thermal smoothing',
       },
       {
-        id: 'DEF-303-03',
+        id: 'CRK-01',
         type: 'Longitudinal Crack',
         severity: 'Medium',
         confidence: 89.5,
@@ -439,7 +439,7 @@ export async function analyzeRoadImage(
     analyzedAt: new Date().toISOString(),
     defects: [
       {
-        id: 'DEF-UP-01',
+        id: 'POT-01',
         type: 'Pothole',
         severity: 'High',
         confidence: 96.2,
@@ -454,7 +454,7 @@ export async function analyzeRoadImage(
         repairMethod: 'Milling, tack coat application and dense-graded hot mix asphalt fill',
       },
       {
-        id: 'DEF-UP-02',
+        id: 'CRK-01',
         type: 'Longitudinal Crack',
         severity: 'Medium',
         confidence: 88.9,
@@ -560,7 +560,12 @@ export function downloadReportFile(result: DetectionResult): void {
 }
 
 // Re-export PDF report generator functions
-export { downloadInspectionPdf, generateRoadInspectionPdf } from './pdfReportGenerator';
+export {
+  downloadInspectionPdf,
+  generateRoadInspectionPdf,
+  downloadRoadDamageReportPdf,
+  downloadAllReportsPdf,
+} from './pdfReportGenerator';
 
 export interface NearbyReport {
   id: string;

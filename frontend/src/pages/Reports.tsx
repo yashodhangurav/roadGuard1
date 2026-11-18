@@ -8,6 +8,7 @@ import {
   MapPin,
   AlertTriangle,
   Eye,
+  Sparkles,
 } from 'lucide-react';
 import { useReports, RoadDamageReport, ReportStatus } from '../context/ReportsContext';
 import { useAuth } from '../context/AuthContext';
@@ -189,11 +190,11 @@ export const Reports: React.FC = () => {
               >
                 <div>
                   {/* Image Preview with Badges */}
-                  <div className="relative aspect-video rounded-xl overflow-hidden border border-line bg-black/40 mb-4">
+                  <div className="relative aspect-video rounded-xl overflow-hidden border border-line bg-black/40 mb-4 group/img">
                     <img
-                      src={report.imageUrl}
+                      src={report.annotatedImageUrl || report.imageUrl}
                       alt={report.category}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-cover group-hover/img:scale-105 transition-transform duration-500"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/samples/road-pothole-1.jpg';
                       }}
@@ -202,6 +203,12 @@ export const Reports: React.FC = () => {
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border backdrop-blur-md ${getStatusBadgeStyle(report.status)}`}>
                         {report.status}
                       </span>
+                      {report.annotatedImageUrl && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold border bg-[#d97757]/80 text-white border-[#d97757] shadow-sm flex items-center gap-1">
+                          <Sparkles className="w-2.5 h-2.5" />
+                          <span>AI Annotated</span>
+                        </span>
+                      )}
                     </div>
 
                     <div className="absolute top-2 right-2">
@@ -227,9 +234,44 @@ export const Reports: React.FC = () => {
                   <h3 className="text-base font-semibold text-white tracking-tight mb-1">
                     {report.category}
                   </h3>
-                  <p className="text-xs text-text-2 line-clamp-2 leading-relaxed mb-4">
+                  <p className="text-xs text-text-2 line-clamp-2 leading-relaxed mb-3">
                     {report.description}
                   </p>
+
+                  {/* Pothole & Defect IDs Breakdown */}
+                  {report.defects && report.defects.length > 0 ? (
+                    <div className="mb-3 p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-mono">
+                        <span className="text-[#d97757] font-semibold flex items-center gap-1">
+                          <Sparkles className="w-3 h-3" />
+                          Pothole & Damage IDs ({report.defects.length})
+                        </span>
+                        <span className="text-neutral-400">Dimensions</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-[85px] overflow-y-auto">
+                        {report.defects.map((def, idx) => (
+                          <span
+                            key={def.id || idx}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-mono bg-[#d97757]/15 border border-[#d97757]/30 text-white"
+                          >
+                            <span className="font-bold text-[#d97757]">{def.id}</span>
+                            <span className="text-neutral-300">· {def.type}</span>
+                            <span className="text-neutral-400">({def.dimensions?.widthCm}×{def.dimensions?.heightCm}cm)</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : report.dimensions ? (
+                    <div className="mb-3 p-2 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-[11px] font-mono">
+                      <span className="text-[#d97757] font-semibold flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" />
+                        Pothole POT-01
+                      </span>
+                      <span className="text-neutral-300">
+                        {report.dimensions.widthCm}×{report.dimensions.heightCm} cm · {report.dimensions.estimatedDepthMm ? `${report.dimensions.estimatedDepthMm}mm` : 'Surface'}
+                      </span>
+                    </div>
+                  ) : null}
 
                   {/* Location & Citizen */}
                   <div className="space-y-1.5 text-xs font-mono text-text-3 pt-3 border-t border-line/60">

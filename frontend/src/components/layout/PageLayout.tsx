@@ -6,6 +6,7 @@ import { Footer } from '../Footer';
 import { AuthModal } from '../auth/AuthModal';
 import { ReportIssueModal } from '../citizen/ReportIssueModal';
 import { modalBackdrop, modalFrame } from '../../styles/motion';
+import { useAuth } from '../../context/AuthContext';
 
 interface PageLayoutProps {
   children: React.ReactNode;
@@ -44,6 +45,18 @@ export const PageLayout: React.FC<PageLayoutProps> = ({ children }) => {
     setAuthMode(mode);
     setIsAuthOpen(true);
   };
+
+  const { isAuthenticated } = useAuth();
+
+  if (isAuthenticated) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <div className="min-h-screen bg-[#07080b] text-text antialiased selection:bg-amber selection:text-white flex flex-col relative">
+          {children}
+        </div>
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">

@@ -79,6 +79,20 @@ class YOLOService:
         self.model = self.hazard_session or self.hazard_model or self.pothole_model
         self.model_loaded = (self.hazard_session is not None) or (self.hazard_model is not None) or (self.pothole_model is not None)
 
+        if not self.model_loaded:
+            try:
+                yolo_default = Path(settings.WEIGHTS_DIR / "yolov8n.pt")
+                if yolo_default.exists():
+                    self.pothole_model = YOLO(str(yolo_default))
+                else:
+                    self.pothole_model = YOLO("yolov8n.pt")
+                self.model = self.pothole_model
+                self.model_loaded = True
+            except Exception as e:
+                logger.warning(f"Could not load YOLO checkpoint ({e}). Enabling adaptive OpenCV road cavity analyzer mode.")
+                self.model = "CV_ADAPTIVE_ANALYZER"
+                self.model_loaded = True
+
     def _calculate_iou(self, box1: List[float], box2: List[float]) -> float:
         x1 = max(box1[0], box2[0])
         y1 = max(box1[1], box2[1])
@@ -419,6 +433,10 @@ class YOLOService:
         candidate_boxes = self._collect_candidate_detections(image_bgr)
         inference_time_ms = round((time.perf_counter() - start_time) * 1000.0, 1)
         
+        pothole_counter = 0
+        crack_counter = 0
+        other_counter = 0
+        
         for idx, cand in enumerate(candidate_boxes):
             conf = cand["conf"]
             xyxy = cand["xyxy"]
@@ -435,8 +453,17 @@ class YOLOService:
             norm_w = round(((x2 - x1) / img_w) * 100.0, 2)
             norm_h = round(((y2 - y1) / img_h) * 100.0, 2)
             
-            prefix = "PTH" if damage_type == "Pothole" else "DEF"
-            defect_id = f"{prefix}-{unique_id}-{idx + 1:02d}"
+            # Distinct IDs for each defect type
+            if damage_type == "Pothole":
+                pothole_counter += 1
+                defect_id = f"POT-{pothole_counter:02d}"
+            elif "Crack" in damage_type:
+                crack_counter += 1
+                defect_id = f"CRK-{crack_counter:02d}"
+            else:
+                other_counter += 1
+                defect_id = f"DEF-{other_counter:02d}"
+                
             dims = DefectDimensions(**severity_info["dimensions"])
             
             detected = DetectedDefect(
@@ -465,8 +492,8 @@ class YOLOService:
             pt2 = (int(x2), int(y2))
             cv2.rectangle(annotated_bgr, pt1, pt2, color, 3)
             
-            # Label badge
-            label_text = f"{damage_type} ({round(conf, 1)}%) [{severity_info['label']}]"
+            # Label badge showing distinct Pothole ID
+            label_text = f"[{defect_id}] {damage_type} ({round(conf, 1)}%) [{severity_info['label']}]"
             font = cv2.FONT_HERSHEY_SIMPLEX
             font_scale = 0.55
             thickness = 1
@@ -550,173 +577,11 @@ class YOLOService:
 
     def detect_video(self, video_bytes: bytes, original_filename: str) -> DetectionResponse:
         """
-        Processes uploaded video by sampling frames, running YOLO inference,
-        identifying defects across the video timeline, and saving an annotated keyframe.
+        Delegates to VideoService for advanced frame sampling, YOLO defect tracking,
+        temporal duplicate suppression, and annotated video generation.
         """
-        start_time = time.perf_counter()
-        unique_id = f"SCAN-VID-{uuid.uuid4().hex[:8].upper()}"
-        clean_filename = os.path.basename(original_filename) if original_filename else "road_video.mp4"
-        
-        video_path = settings.UPLOADS_DIR / f"{unique_id}_{clean_filename}"
-        with open(video_path, "wb") as f:
-            f.write(video_bytes)
-            
-        cap = cv2.VideoCapture(str(video_path))
-        if not cap.isOpened():
-            raise ValueError("Could not open uploaded video file with OpenCV VideoCapture.")
-            
-        fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        if total_frames <= 0:
-            total_frames = 100
-            
-        sample_step = max(1, total_frames // 10)
-        
-        all_defects: List[DetectedDefect] = []
-        best_frame = None
-        best_annotated = None
-        best_severity_score = -1.0
-        frame_idx = 0
-        sampled_count = 0
-        total_inference_time = 0.0
-        
-        while cap.isOpened() and sampled_count < 15:
-            ret, frame = cap.read()
-            if not ret:
-                break
-                
-            if frame_idx % sample_step == 0:
-                sampled_count += 1
-                img_h, img_w = frame.shape[:2]
-                frame_annotated = frame.copy()
-                
-                t0 = time.perf_counter()
-                candidate_boxes = self._collect_candidate_detections(frame)
-                total_inference_time += (time.perf_counter() - t0)
-                
-                frame_defects = []
-                frame_max_score = 0.0
-                
-                for b_idx, cand in enumerate(candidate_boxes):
-                    conf = cand["conf"]
-                    xyxy = cand["xyxy"]
-                    damage_type = cand["type"]
-                    raw_code = cand["raw_code"]
-                    severity_info = calculate_defect_severity(frame, xyxy)
-                    frame_max_score = max(frame_max_score, severity_info["score"])
-                    
-                    x1, y1, x2, y2 = xyxy
-                    norm_x = round((x1 / img_w) * 100.0, 2)
-                    norm_y = round((y1 / img_h) * 100.0, 2)
-                    norm_w = round(((x2 - x1) / img_w) * 100.0, 2)
-                    norm_h = round(((y2 - y1) / img_h) * 100.0, 2)
-                    
-                    timestamp_sec = round(frame_idx / fps, 1)
-                    prefix = "PTH" if damage_type == "Pothole" else "DEF"
-                    defect_id = f"{prefix}-{unique_id}-F{frame_idx}-{b_idx + 1:02d}"
-                    dims = DefectDimensions(**severity_info["dimensions"])
-                    
-                    detected = DetectedDefect(
-                        id=defect_id,
-                        type=damage_type,
-                        raw_class=raw_code,
-                        severity=severity_info["label"],
-                        severity_score=severity_info["score"],
-                        confidence=round(conf, 1),
-                        box=BoundingBox(
-                            x=norm_x,
-                            y=norm_y,
-                            width=norm_w,
-                            height=norm_h,
-                            xyxy=[round(c, 1) for c in xyxy]
-                        ),
-                        dimensions=dims,
-                        urgency=severity_info["urgency"],
-                        repairMethod=f"{severity_info['repair_method']} (Frame @ {timestamp_sec}s)",
-                    )
-                    frame_defects.append(detected)
-                    
-                    color = SEVERITY_COLORS.get(severity_info["label"], (40, 204, 255))
-                    cv2.rectangle(frame_annotated, (int(x1), int(y1)), (int(x2), int(y2)), color, 3)
-                    label_text = f"{damage_type} ({round(conf, 1)}%) [{severity_info['label']}]"
-                    cv2.putText(frame_annotated, label_text, (int(x1) + 4, max(20, int(y1) - 4)),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA)
-                                    
-                if frame_max_score > best_severity_score or best_annotated is None:
-                    best_severity_score = frame_max_score
-                    best_frame = frame
-                    best_annotated = frame_annotated
-                    
-                all_defects.extend(frame_defects)
-                
-            frame_idx += 1
-            
-        cap.release()
-        
-        annotated_filename = f"annotated_{unique_id}.jpg"
-        annotated_path = settings.OUTPUTS_DIR / annotated_filename
-        if best_annotated is not None:
-            cv2.imwrite(str(annotated_path), best_annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
-        elif best_frame is not None:
-            cv2.imwrite(str(annotated_path), best_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
-        else:
-            placeholder = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.putText(placeholder, "Video Scan Completed", (140, 240), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
-            cv2.imwrite(str(annotated_path), placeholder)
-            
-        total_defects = len(all_defects)
-        potholes = sum(1 for d in all_defects if d.type == "Pothole")
-        cracks = sum(1 for d in all_defects if "Crack" in d.type)
-        deteriorations = sum(1 for d in all_defects if "Deterioration" in d.type)
-        critical_count = sum(1 for d in all_defects if d.severity == "Critical")
-        
-        deduct_sum = sum(d.severity_score * 0.25 for d in all_defects)
-        pci = max(10.0, min(100.0, 100.0 - deduct_sum))
-        
-        if critical_count > 0 or total_defects >= 5:
-            condition = "Critical"
-        elif total_defects >= 3:
-            condition = "Poor"
-        elif total_defects >= 1:
-            condition = "Fair"
-        else:
-            condition = "Good"
-            
-        hazard_index = min(100.0, (100.0 - pci) * 1.1)
-        total_patch_tons = round(sum(d.dimensions.areaCm2 for d in all_defects) * 0.00025, 2)
-        
-        stats = RoadDamageStats(
-            totalDefects=total_defects,
-            potholesCount=potholes,
-            cracksCount=cracks,
-            deteriorationCount=deteriorations,
-            criticalCount=critical_count,
-            overallCondition=condition,
-            hazardIndex=round(hazard_index, 1),
-            pciScore=round(pci, 1),
-            estimatedPatchTons=total_patch_tons,
-            scanDurationMs=round((time.perf_counter() - start_time) * 1000.0, 1),
-        )
-        
-        model_info = ModelInfo(
-            name=self.model_name,
-            version=self.model_version,
-            architecture=self.architecture,
-            inferenceTimeMs=round(total_inference_time * 1000.0, 1),
-        )
-        
-        return DetectionResponse(
-            imageId=unique_id,
-            fileName=original_filename,
-            imageUrl=f"/outputs/{unique_id}_{original_filename}",
-            annotatedImageUrl=f"/outputs/{annotated_filename}",
-            analyzedAt=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            defects=all_defects,
-            stats=stats,
-            backend="Live YOLOv8 Video API",
-            backendEndpoint="/api/detect/video",
-            modelInfo=model_info,
-        )
+        from app.services.video_service import video_service
+        return video_service.process_video(video_bytes=video_bytes, original_filename=original_filename)
 
 # Global service instance
 yolo_service = YOLOService()
